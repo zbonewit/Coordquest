@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoordQuest — Global, Aerospace & Indiana Coordinate Navigator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #070d19;
+      color: #f1f5f9;
+      overflow-x: hidden;
+      user-select: none;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    #map-container {
+      background: radial-gradient(circle at 50% 45%, #0f213e 0%, #060b16 78%);
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    #map-container:active {
+      cursor: grabbing;
+    }
+
+    .ocean {
+      fill: url(#oceanGradient);
+    }
+
+    .land {
+      fill: #1b332f;
+      stroke: #34695c;
+      stroke-width: 0.65px;
+      transition: fill 0.15s ease;
+    }
+
+    .land:hover {
+      fill: #22423c;
+    }
+
+    .us-state {
+      fill: none;
+      stroke: #4c8c7c;
+      stroke-width: 0.55px;
+      stroke-opacity: 0.7;
+      pointer-events: none;
+    }
+
+    /* Major Inland Lakes & Seas (Great Lakes, Caspian Sea, Lake Baikal, etc.) */
+    .lake {
+      fill: #113561;
+      stroke: #38bdf8;
+      stroke-width: 0.65px;
+      stroke-opacity: 0.75;
+      pointer-events: none;
+      transition: fill 0.15s ease;
+    }
+
+    .water-label {
+      font-family: 'Inter', sans-serif;
+      font-style: italic;
+      font-weight: 600;
+      fill: rgba(125, 211, 252, 0.78);
+      pointer-events: none;
+      text-anchor: middle;
+      letter-spacing: 0.04em;
+      text-shadow: 0 1px 3px rgba(3, 10, 24, 0.95);
+    }
+
+    /* Adaptive Graticule Grid Styling */
+    .graticule-major {
+      fill: none;
+      stroke: rgba(148, 163, 184, 0.28);
+      stroke-width: 0.75px;
+      pointer-events: none;
+    }
+
+    .graticule-minor {
+      fill: none;
+      stroke: rgba(148, 163, 184, 0.13);
+      stroke-width: 0.5px;
+      pointer-events: none;
+    }
+
+    .graticule-local {
+      fill: none;
+      stroke: rgba(56, 189, 248, 0.22);
+      stroke-width: 0.55px;
+      stroke-dasharray: 2, 2;
+      pointer-events: none;
+    }
+
+    .equator {
+      fill: none;
+      stroke: #fb7185;
+      stroke-width: 1.8px;
+      stroke-dasharray: 5, 3;
+      pointer-events: none;
+    }
+
+    .prime-meridian {
+      fill: none;
+      stroke: #38bdf8;
+      stroke-width: 1.8px;
+      stroke-dasharray: 5, 3;
+      pointer-events: none;
+    }
+
+    .grid-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      fill: #cbd5e1;
+      pointer-events: none;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+    }
+
+    .grid-label-local {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      fill: #7dd3fc;
+      pointer-events: none;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+    }
+
+    .grid-label-special {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      pointer-events: none;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+    }
+
+    .geodesic-line {
+      fill: none;
+      stroke: #facc15;
+      stroke-width: 2.5px;
+      stroke-dasharray: 6, 4;
+      animation: dashMove 1.2s linear infinite;
+    }
+
+    @keyframes dashMove {
+      to {
+        stroke-dashoffset: -20;
+      }
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+
+    .pulse-circle {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 1.6s ease-out infinite;
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0b1324; }
+    ::-webkit-scrollbar-thumb { background: #263859; border-radius: 999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation & Classroom Controls -->
+  <header class="bg-slate-900/95 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 z-20 backdrop-blur">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
+        <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white">CoordQuest</h1>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">Aerospace & Indiana Edition</span>
+        </div>
+        <p class="text-xs text-slate-400 hidden xl:block">Locate Global, Aerospace & Hoosier Landmarks via Latitude & Longitude</p>
+      </div>
+    </div>
+
+    <!-- Center Control Group -->
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- Mission Pack Selector -->
+      <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg px-2 py-1">
+        <span class="text-[11px] text-slate-400 mr-1.5 font-medium">Pack:</span>
+        <select id="pack-select" onchange="changeMissionPack(this.value)" class="bg-transparent text-xs font-semibold text-amber-300 focus:outline-none cursor-pointer">
+          <option value="all" class="bg-slate-900 text-white">🌐 All Landmarks (Mixed)</option>
+          <option value="aerospace" class="bg-slate-900 text-white">🚀 Aerospace & Spaceports</option>
+          <option value="indiana" class="bg-slate-900 text-white">🏁 Carmel & Indiana</option>
+          <option value="world" class="bg-slate-900 text-white">🗺️ World Classics</option>
+        </select>
+      </div>
+
+      <!-- Projection Switcher -->
+      <div class="bg-slate-950 p-1 rounded-lg border border-slate-800 flex text-xs font-medium">
+        <button id="btn-globe" onclick="setProjection('globe')" class="px-2.5 py-1 rounded-md bg-sky-500 text-slate-950 font-semibold transition">
+          3D Globe
+        </button>
+        <button id="btn-map" onclick="setProjection('map')" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition">
+          2D Map
+        </button>
+      </div>
+
+      <!-- Coordinate Format Switcher -->
+      <button id="btn-format" onclick="toggleCoordFormat()" title="Switch between Decimal Degrees and Aviation Degrees/Minutes/Seconds" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-sky-300 border border-slate-700 transition">
+        Format: <span id="format-label">DD (°)</span>
+      </button>
+
+      <!-- Round Timer Toggle -->
+      <button id="btn-timer-toggle" onclick="toggleTimerEnabled()" title="Toggle escalating countdown timer per round" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 border border-amber-500/40 transition">
+        ⏱ Timer: <span id="timer-toggle-label">ON</span>
+      </button>
+
+      <!-- Classroom Mode Switcher -->
+      <div class="bg-slate-950 p-1 rounded-lg border border-slate-800 flex text-xs font-medium">
+        <button id="btn-explorer" onclick="setMode('explorer')" title="Shows live cursor coordinates while hovering" class="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold transition">
+          Explorer
+        </button>
+        <button id="btn-navigator" onclick="setMode('navigator')" title="Hides cursor coordinates so students read the grid lines directly" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition">
+          Navigator
+        </button>
+        <button id="btn-sandbox" onclick="setMode('sandbox')" title="Free practice: click anywhere or test coordinates" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition">
+          Grid Sandbox
+        </button>
+      </div>
+
+      <button onclick="toggleHelpModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition">
+        Guide
+      </button>
+    </div>
+
+    <!-- Score, Timer & Round HUD -->
+    <div id="scoreboard" class="flex items-center gap-3 bg-slate-950/90 px-3.5 py-1.5 rounded-xl border border-slate-800">
+      <div class="text-center">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Round</div>
+        <div id="hud-round" class="mono font-bold text-sm text-white">1 / 6</div>
+      </div>
+      <div class="h-6 w-px bg-slate-800"></div>
+      <div id="hud-timer-box" class="text-center min-w-[54px]">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Time</div>
+        <div id="hud-timer" class="mono font-extrabold text-sm text-emerald-400">45s</div>
+      </div>
+      <div class="h-6 w-px bg-slate-800"></div>
+      <div class="text-center">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+        <div id="hud-score" class="mono font-bold text-sm text-amber-400">0</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- Left/Center Interactive Map & Globe Viewport -->
+    <div id="map-container" class="relative flex-1 min-h-[460px] lg:min-h-0 flex items-center justify-center overflow-hidden">
+      <svg id="world-svg" class="w-full h-full"></svg>
+
+      <!-- Top-Left Live Cursor Telemetry & Grid Density Pill -->
+      <div class="absolute top-3 left-3 bg-slate-900/85 backdrop-blur border border-slate-700/80 rounded-xl px-3.5 py-2 shadow-xl pointer-events-none space-y-1">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Cursor Position
+        </div>
+        <div id="cursor-coords" class="mono text-xs sm:text-sm font-bold text-sky-300">
+          Hover over globe / map
+        </div>
+        <div id="grid-density-badge" class="text-[10px] font-medium text-slate-400">
+          Grid: 10° Major / 5° Minor
+        </div>
+      </div>
+
+      <!-- Top-Right Compass Rose & Quick Zoom Buttons -->
+      <div class="absolute top-3 right-3 flex flex-col items-end gap-2">
+        <div class="bg-slate-900/85 backdrop-blur border border-slate-700/80 rounded-full p-2 shadow-lg pointer-events-none" title="Cardinal Directions">
+          <svg class="w-11 h-11" viewBox="0 0 60 60">
+            <circle cx="30" cy="30" r="26" fill="none" stroke="#334155" stroke-width="1.2"/>
+            <polygon points="30,6 34,26 30,22 26,26" fill="#fb7185"/>
+            <polygon points="30,54 34,34 30,38 26,34" fill="#64748b"/>
+            <polygon points="54,30 34,26 38,30 34,34" fill="#38bdf8"/>
+            <polygon points="6,30 26,26 22,30 26,34" fill="#64748b"/>
+            <text x="30" y="13" text-anchor="middle" fill="#fb7185" font-size="7.5" font-weight="bold">N</text>
+            <text x="30" y="52" text-anchor="middle" fill="#94a3b8" font-size="7">S</text>
+            <text x="50" y="32.5" text-anchor="middle" fill="#38bdf8" font-size="7" font-weight="bold">E</text>
+            <text x="10" y="32.5" text-anchor="middle" fill="#94a3b8" font-size="7">W</text>
+          </svg>
+        </div>
+
+        <div class="flex flex-col bg-slate-900/90 backdrop-blur border border-slate-700/80 rounded-xl overflow-hidden shadow-lg">
+          <button onclick="zoomBy(1.45)" class="p-2 hover:bg-slate-800 text-slate-200 border-b border-slate-800 text-sm font-bold" title="Zoom In (Reveals 1° Local Grid)">+</button>
+          <button onclick="zoomBy(0.7)" class="p-2 hover:bg-slate-800 text-slate-200 border-b border-slate-800 text-sm font-bold" title="Zoom Out">−</button>
+          <button onclick="focusIndiana()" class="px-2 py-1.5 hover:bg-slate-800 text-amber-300 border-b border-slate-800 text-[10px] font-bold" title="Center & Zoom on Indiana (40° N, 86° W)">
+            IN / US
+          </button>
+          <button onclick="resetView()" class="p-2 hover:bg-slate-800 text-sky-400 text-xs font-semibold" title="Reset Global View">
+            ↺
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Reference Legend -->
+      <div class="absolute bottom-3 left-3 bg-slate-900/85 backdrop-blur border border-slate-700/80 rounded-xl px-3 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-3 pointer-events-none">
+        <div class="flex items-center gap-1.5">
+          <span class="w-4 h-0.5 bg-rose-400 inline-block border-t border-dashed border-rose-400"></span>
+          <span><strong class="text-rose-400">Equator</strong> (0° Lat)</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-4 h-0.5 bg-sky-400 inline-block border-t border-dashed border-sky-400"></span>
+          <span><strong class="text-sky-400">Prime Meridian</strong> (0° Lon)</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-3 h-2.5 rounded-sm bg-[#113561] border border-sky-400/80 inline-block"></span>
+          <span><strong class="text-sky-300">Major Lakes</strong></span>
+        </div>
+        <div class="hidden sm:block text-slate-400">
+          Zoom in for <span class="text-sky-300 font-semibold">1° local grid</span> • Click to drop pin
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Control & Mission Panel -->
+    <aside class="w-full lg:w-[420px] bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 p-4 sm:p-5 flex flex-col justify-between overflow-y-auto z-10">
+
+      <!-- GAMEPLAY MISSION PANEL -->
+      <div id="game-panel" class="space-y-3.5">
+        <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 shadow-inner">
+          <div class="flex items-center justify-between mb-2">
+            <span id="mission-category-badge" class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              Target Coordinates
+            </span>
+            <span id="difficulty-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+              Hemisphere Check
+            </span>
+          </div>
+
+          <!-- Escalating Countdown Bar -->
+          <div id="timer-bar-container" class="mb-3">
+            <div class="flex items-center justify-between text-[11px] mb-1">
+              <span class="text-slate-400 font-medium">Round Clock (Faster each round!)</span>
+              <span id="panel-timer-text" class="mono font-bold text-emerald-400">45.0s</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+              <div id="timer-bar" class="h-full bg-emerald-400 transition-all duration-100" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <!-- Target Latitude / Longitude Readout -->
+          <div class="grid grid-cols-2 gap-2.5 my-2.5">
+            <div class="bg-slate-900 border border-rose-500/30 rounded-xl p-3 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-rose-400 font-bold">Latitude (N / S)</div>
+              <div id="target-lat" class="mono text-base sm:text-lg font-extrabold text-white mt-0.5">39.9699° N</div>
+              <div id="target-lat-dir" class="text-[11px] text-slate-400 mt-0.5">North of Equator</div>
+            </div>
+            <div class="bg-slate-900 border border-sky-500/30 rounded-xl p-3 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-sky-400 font-bold">Longitude (E / W)</div>
+              <div id="target-lon" class="mono text-base sm:text-lg font-extrabold text-white mt-0.5">86.1303° W</div>
+              <div id="target-lon-dir" class="text-[11px] text-slate-400 mt-0.5">West of Prime Meridian</div>
+            </div>
+          </div>
+
+          <!-- Optional Geographic Clue -->
+          <div class="bg-slate-900/70 rounded-xl p-3 border border-slate-800/80">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-300">Need a field clue?</span>
+              <button id="btn-clue" onclick="revealClue()" class="text-xs font-semibold text-amber-400 hover:text-amber-300 underline">
+                Show Clue
+              </button>
+            </div>
+            <p id="clue-text" class="text-xs text-slate-300 mt-1.5 hidden leading-relaxed"></p>
+          </div>
+        </div>
+
+        <!-- Student Pin Status & Lock In Button -->
+        <div id="pin-action-box" class="bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-400">Your Dropped Pin:</span>
+            <span id="guess-coords" class="mono text-xs font-bold text-emerald-400">Click map to place pin</span>
+          </div>
+
+          <button id="btn-submit" onclick="submitGuess(false)" disabled class="w-full py-3 px-4 rounded-xl font-bold text-sm transition shadow-lg bg-slate-800 text-slate-500 cursor-not-allowed">
+            Select a Location on the Map
+          </button>
+        </div>
+
+        <!-- Round Result Feedback Card + Satellite Aerial Preview & Street View -->
+        <div id="result-card" class="hidden bg-slate-950 border border-sky-500/40 rounded-2xl p-4 space-y-3 shadow-xl">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div id="result-rating" class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Direct Hit!</div>
+              <h2 id="result-name" class="text-base font-bold text-white mt-0.5">The Palladium at Carmel</h2>
+              <p id="result-country" class="text-xs text-slate-400">Carmel, Indiana, USA</p>
+            </div>
+            <div class="text-right bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800 shrink-0">
+              <div class="text-[10px] text-slate-400 uppercase">Points</div>
+              <div id="result-points" class="mono font-extrabold text-sm text-amber-400">+1,000</div>
+              <div id="result-speed-bonus" class="mono text-[10px] text-emerald-400">+120 speed</div>
+            </div>
+          </div>
+
+          <!-- Interactive Satellite Map Preview & Google Street View 360 Launcher -->
+          <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-900">
+            <div class="flex items-center justify-between px-3 py-1.5 bg-slate-900 border-b border-slate-800">
+              <span class="text-[11px] font-semibold text-sky-300 flex items-center gap-1.5">
+                🛰️ Satellite / Aerial View
+              </span>
+              <a id="streetview-link" href="#" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 underline">
+                Open Google Street View 360° ↗
+              </a>
+            </div>
+            <div class="relative w-full h-40 bg-slate-950">
+              <iframe
+                id="satellite-iframe"
+                title="Landmark Satellite View"
+                class="w-full h-full border-0"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                src="about:blank">
+              </iframe>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs bg-slate-900/90 p-2.5 rounded-xl border border-slate-800">
+            <div>
+              <span class="text-slate-400 block text-[10px]">Distance Off</span>
+              <span id="result-distance" class="mono font-bold text-white">12 km (7 mi)</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px]">Hemisphere Check</span>
+              <span id="result-hemisphere" class="font-semibold text-emerald-400">Both Correct!</span>
+            </div>
+          </div>
+
+          <p id="result-fact" class="text-xs text-slate-300 leading-relaxed bg-slate-900/50 p-2.5 rounded-xl border border-slate-800/70"></p>
+
+          <button id="btn-next" onclick="nextRound()" class="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-sky-500/20">
+            Next Landmark →
+          </button>
+        </div>
+      </div>
+
+      <!-- PRACTICE SANDBOX PANEL -->
+      <div id="sandbox-panel" class="hidden space-y-4">
+        <div class="bg-slate-950 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+            <h2 class="font-bold text-sm text-white">Grid Practice Sandbox</h2>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Click anywhere on the globe or map to inspect its coordinates, or type coordinates below (try Carmel, IN at <span class="mono text-amber-300">39.97, -86.13</span>!) to watch the globe fly there.
+          </p>
+
+          <div class="bg-slate-900 p-3 rounded-xl border border-slate-800">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Selected Pin Coordinates</div>
+            <div id="sandbox-clicked" class="mono text-sm font-bold text-emerald-400 mt-1">Click anywhere on map</div>
+            <div id="sandbox-quadrant" class="text-xs text-slate-400 mt-1">Hemisphere: —</div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-800 space-y-2">
+            <label class="text-xs font-semibold text-slate-300 block">Jump to Test Coordinates:</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="input-lat" type="number" step="any" min="-90" max="90" placeholder="Lat (-90 to 90)" class="mono text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-sky-500" />
+              <input id="input-lon" type="number" step="any" min="-180" max="180" placeholder="Lon (-180 to 180)" class="mono text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-sky-500" />
+            </div>
+            <button onclick="jumpToCoordinates()" class="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">
+              Plot Coordinates on Globe
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- FINAL EXPEDITION SUMMARY PANEL -->
+      <div id="summary-panel" class="hidden space-y-4">
+        <div class="bg-slate-950 border border-amber-500/40 rounded-2xl p-5 text-center space-y-3">
+          <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-300 text-2xl">
+            🧭
+          </div>
+          <h2 class="text-lg font-extrabold text-white">Expedition Complete!</h2>
+          <div class="bg-slate-900 rounded-xl p-3 border border-slate-800">
+            <div class="text-xs text-slate-400 uppercase">Final Navigation Score</div>
+            <div id="final-score" class="mono text-2xl font-extrabold text-amber-400 mt-0.5">0 / 7,200</div>
+            <div id="final-rank" class="text-xs font-semibold text-sky-300 mt-1">Master Cartographer</div>
+          </div>
+          <div id="summary-list" class="text-left space-y-1.5 max-h-56 overflow-y-auto pr-1"></div>
+          <button onclick="startNewGame()" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 text-slate-950 font-extrabold text-sm shadow-lg hover:opacity-95 transition">
+            Play Another Round
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Quick Hemisphere Cheat-Sheet -->
+      <div class="mt-3 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-400 space-y-1">
+        <div class="font-semibold text-slate-300">Quick Reading Rule:</div>
+        <div>• <span class="text-rose-400 font-semibold">Latitude</span> = North (+) / South (−) of Equator (0° to 90°)</div>
+        <div>• <span class="text-sky-400 font-semibold">Longitude</span> = East (+) / West (−) of Prime Meridian (0° to 180°)</div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Teacher & Student Quick Guide Modal -->
+  <div id="help-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-extrabold text-white">How to Play CoordQuest</h3>
+        <button onclick="toggleHelpModal()" class="text-slate-400 hover:text-white text-lg font-bold">✕</button>
+      </div>
+      <div class="space-y-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <p><strong class="text-amber-300">1. Adaptive 10° / 5° / 1° Grid:</strong> Major grid lines mark every <strong>10°</strong>, minor lines mark every <strong>5°</strong>, and zooming in reveals a <strong>1° local grid</strong> with major lakes (like Lake Michigan) clearly shown.</p>
+        <p><strong class="text-emerald-400">2. Escalating Round Timer:</strong> Each round gets slightly faster (<strong>45s → 40s → 35s → 30s → 25s → 20s</strong>). Locking in quickly earns up to <strong>+200 Speed Bonus</strong> points! Teachers can toggle the timer ON/OFF in the top bar.</p>
+        <p><strong class="text-sky-400">3. Satellite & Street View 360°:</strong> Once you lock in your pin, inspect the landmark's real-world aerial satellite view or launch <strong>Google Street View 360°</strong> to explore it on the ground.</p>
+      </div>
+      <button onclick="toggleHelpModal()" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm">
+        Got It — Let's Navigate!
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CURATED LANDMARK DATABASE (AEROSPACE, CARMEL/INDIANA & WORLD CLASSICS)
+    // =========================================================================
+    const LANDMARKS = [
+      // --- CARMEL & INDIANA LANDMARKS ---
+      {
+        name: "The Palladium (Center for the Performing Arts)",
+        country: "Carmel, Indiana, USA",
+        pack: "indiana",
+        lat: 39.9699,
+        lon: -86.1303,
+        difficulty: "Indiana Local",
+        clue: "A neoclassical concert hall at 1 Carter Green in Carmel, Indiana, home to the Great American Songbook Foundation.",
+        fact: "Opened in 2011 in Carmel, Indiana, The Palladium seats 1,600 guests and was inspired by Andrea Palladio's Villa Rotonda."
+      },
+      {
+        name: "Coxhall Gardens",
+        country: "Carmel, Indiana, USA",
+        pack: "indiana",
+        lat: 39.9568,
+        lon: -86.1990,
+        difficulty: "Indiana Local",
+        clue: "A 125-acre park on West 116th Street in western Carmel, Indiana, famous for its twin bell towers and outdoor amphitheater.",
+        fact: "Located along Towne Road and 116th Street in Carmel, Coxhall Gardens features formal gardens, reflection pools, and the Centerpiece amphitheater."
+      },
+      {
+        name: "Indianapolis Motor Speedway",
+        country: "Speedway, Indiana, USA",
+        pack: "indiana",
+        lat: 39.7948,
+        lon: -86.2350,
+        difficulty: "Indiana Local",
+        clue: "Known as 'The Brickyard' just west of downtown Indianapolis, this 2.5-mile oval hosts the Indy 500 every May.",
+        fact: "Built in 1909, Indianapolis Motor Speedway is the highest-capacity sports venue in the world with over 250,000 permanent seats."
+      },
+      {
+        name: "Soldiers' and Sailors' Monument",
+        country: "Indianapolis, Indiana, USA",
+        pack: "indiana",
+        lat: 39.7685,
+        lon: -86.1580,
+        difficulty: "Indiana Local",
+        clue: "A 284-foot limestone obelisk standing at the exact center of Monument Circle in downtown Indianapolis.",
+        fact: "Dedicated in 1902, this Indiana landmark is only 21 feet shorter than the Statue of Liberty and anchors Indy's annual Circle of Lights."
+      },
+      {
+        name: "Indiana Dunes National Park",
+        country: "Porter, Indiana, USA",
+        pack: "indiana",
+        lat: 41.6333,
+        lon: -87.0538,
+        difficulty: "Indiana Regional",
+        clue: "Towering wind-sculpted sand dunes stretching along the southern shoreline of Lake Michigan in northwestern Indiana.",
+        fact: "Designated as America's 61st National Park in 2019, it boasts over 1,100 native plant species—making it one of the most biodiverse national parks."
+      },
+
+      // --- AEROSPACE & INDIANA CROSSOVER ---
+      {
+        name: "Purdue University (Neil Armstrong Hall)",
+        country: "West Lafayette, Indiana, USA",
+        pack: "aerospace",
+        alsoIndiana: true,
+        lat: 40.4310,
+        lon: -86.9148,
+        difficulty: "Aerospace + IN",
+        clue: "Home to the School of Aeronautics and Astronautics at the 'Cradle of Astronauts' in West Lafayette, Indiana.",
+        fact: "Purdue has produced 27 astronauts—including Neil Armstrong (first person on the Moon) and Eugene Cernan (most recent person on the Moon)."
+      },
+      {
+        name: "Grissom Air Museum",
+        country: "Peru, Indiana, USA",
+        pack: "aerospace",
+        alsoIndiana: true,
+        lat: 40.6694,
+        lon: -86.1302,
+        difficulty: "Aerospace + IN",
+        clue: "An outdoor aviation museum along US-31 north of Kokomo in Peru, Indiana, named after Hoosier Mercury/Gemini/Apollo astronaut Gus Grissom.",
+        fact: "Virgil 'Gus' Grissom from Mitchell, Indiana, was the second American to fly in space and commanded the first crewed Gemini mission."
+      },
+
+      // --- GLOBAL & U.S. AEROSPACE SIGNIFICANT LANDMARKS ---
+      {
+        name: "Kennedy Space Center (Launch Complex 39)",
+        country: "Merritt Island, Florida, USA",
+        pack: "aerospace",
+        lat: 28.5729,
+        lon: -80.6490,
+        difficulty: "Aerospace",
+        clue: "NASA's primary crewed launch site on Florida's Space Coast, where Apollo Saturn V rockets, Space Shuttles, and Artemis missions lift off.",
+        fact: "Its Vehicle Assembly Building (VAB) is so enormous that rain clouds can form near the ceiling on humid days without air conditioning."
+      },
+      {
+        name: "Wright Brothers National Memorial",
+        country: "Kill Devil Hills, North Carolina, USA",
+        pack: "aerospace",
+        lat: 36.0143,
+        lon: -75.6679,
+        difficulty: "Aerospace",
+        clue: "Windy coastal dunes on North Carolina's Outer Banks where Orville and Wilbur Wright achieved the first powered, controlled airplane flight in 1903.",
+        fact: "Orville Wright's first flight on December 17, 1903, covered 120 feet in 12 seconds—shorter than the wingspan of a modern Boeing 747."
+      },
+      {
+        name: "NASA Johnson Space Center",
+        country: "Houston, Texas, USA",
+        pack: "aerospace",
+        lat: 29.5582,
+        lon: -95.0886,
+        difficulty: "Aerospace",
+        clue: "'Houston, Tranquility Base here. The Eagle has landed.' Home to NASA's Mission Control Center and astronaut training in southeast Texas.",
+        fact: "Mission Control in Houston has monitored every NASA human spaceflight since Gemini 4 in 1965."
+      },
+      {
+        name: "Edwards Air Force Base",
+        country: "Mojave Desert, California, USA",
+        pack: "aerospace",
+        lat: 34.9081,
+        lon: -117.8855,
+        difficulty: "Aerospace",
+        clue: "Located on Rogers Dry Lake in Southern California's Mojave Desert, where Chuck Yeager broke the sound barrier in the Bell X-1.",
+        fact: "The natural clay lakebed of Rogers Dry Lake forms a massive natural runway—its longest painted runway is 7.5 miles long and hosted 54 Space Shuttle landings."
+      },
+      {
+        name: "Smithsonian National Air & Space Museum",
+        country: "Washington, D.C., USA",
+        pack: "aerospace",
+        lat: 38.8882,
+        lon: -77.0199,
+        difficulty: "Aerospace",
+        clue: "Located on the National Mall in the U.S. capital, housing the original 1903 Wright Flyer, Spirit of St. Louis, and Apollo 11 Command Module.",
+        fact: "It holds the largest collection of historic aircraft and spacecraft in the world."
+      },
+      {
+        name: "Baikonur Cosmodrome",
+        country: "Baikonur, Kazakhstan",
+        pack: "aerospace",
+        lat: 45.9650,
+        lon: 63.3050,
+        difficulty: "Aerospace",
+        clue: "The world's first and largest operational space launch facility in southern Kazakhstan—launch site of Sputnik 1 and Yuri Gagarin.",
+        fact: "Both Sputnik 1 (1957) and Yuri Gagarin's historic Vostok 1 orbital flight (1961) launched from Pad 1 ('Gagarin's Start') at Baikonur."
+      },
+      {
+        name: "Guiana Space Centre (Kourou)",
+        country: "Kourou, French Guiana",
+        pack: "aerospace",
+        lat: 5.2360,
+        lon: -52.7750,
+        difficulty: "Aerospace",
+        clue: "Europe's primary spaceport on the northern coast of South America, chosen because its proximity to the Equator gives rockets an extra speed boost.",
+        fact: "At just 5.2° N latitude, Earth's rotation gives rockets launching eastward from Kourou an extra ~460 m/s velocity boost, and it launched the James Webb Space Telescope."
+      },
+
+      // --- WORLD GEOGRAPHY CLASSICS ---
+      {
+        name: "Great Pyramid of Giza",
+        country: "Egypt",
+        pack: "world",
+        lat: 29.9792,
+        lon: 31.1342,
+        difficulty: "World Classic",
+        clue: "Ancient stone wonder near Cairo along the Nile River in northeastern Africa.",
+        fact: "Built around 2560 BCE, it remained the tallest human-made structure in the world for over 3,800 years."
+      },
+      {
+        name: "Royal Observatory, Greenwich",
+        country: "United Kingdom",
+        pack: "world",
+        lat: 51.4769,
+        lon: -0.0005,
+        difficulty: "World Classic",
+        clue: "Located in London right on the Prime Meridian (0° Longitude).",
+        fact: "In 1884, international delegates selected Greenwich as the global Prime Meridian (0° Longitude)."
+      },
+      {
+        name: "Mitad del Mundo (Middle of the World)",
+        country: "Ecuador",
+        pack: "world",
+        lat: -0.0022,
+        lon: -78.4558,
+        difficulty: "World Classic",
+        clue: "Monument near Quito in South America sitting directly on the Equator (0° Latitude).",
+        fact: "Ecuador is named after the Equator, which passes right through the country."
+      },
+      {
+        name: "Sydney Opera House",
+        country: "Australia",
+        pack: "world",
+        lat: -33.8568,
+        lon: 151.2153,
+        difficulty: "World Classic",
+        clue: "Sail-shaped performing arts center in a major southeastern Australian harbor.",
+        fact: "Its iconic roof shells are covered with more than one million Swedish-made ceramic tiles."
+      },
+      {
+        name: "Mount Fuji",
+        country: "Japan",
+        pack: "world",
+        lat: 35.3606,
+        lon: 138.7274,
+        difficulty: "World Classic",
+        clue: "Snow-capped volcanic peak on Honshu Island, southwest of Tokyo.",
+        fact: "At 3,776 meters (12,389 feet), Mount Fuji is Japan's highest mountain."
+      },
+      {
+        name: "Machu Picchu",
+        country: "Peru",
+        pack: "world",
+        lat: -13.1631,
+        lon: -72.5450,
+        difficulty: "World Classic",
+        clue: "15th-century Inca citadel perched high in the Andes Mountains of South America.",
+        fact: "Built without mortar, its granite stones fit together so tightly a knife blade cannot slide between them."
+      },
+      {
+        name: "Table Mountain",
+        country: "South Africa",
+        pack: "world",
+        lat: -33.9628,
+        lon: 18.4098,
+        difficulty: "World Classic",
+        clue: "Flat-topped mountain overlooking Cape Town near the southern tip of Africa.",
+        fact: "When clouds spill over its flat summit, locals call the phenomenon the 'tablecloth.'"
+      }
+    ];
+
+    // =========================================================================
+    // STATE & CONFIGURATION
+    // =========================================================================
+    const ROUNDS_PER_GAME = 6;
+    const ROUND_DURATIONS = [45, 40, 35, 30, 25, 20]; // Escalating countdown per round
+    let currentPack = "all";
+    let projectionType = "globe";
+    let gameMode = "explorer";
+    let coordFormat = "DD";
+
+    // Timer state
+    let timerEnabled = true;
+    let roundDuration = 45;
+    let timeRemaining = 45;
+    let timerInterval = null;
+
+    let roundIndex = 0;
+    let score = 0;
+    let roundQueue = [];
+    let currentTarget = null;
+    let userGuess = null;
+    let roundSubmitted = false;
+    let roundHistory = [];
+
+    // D3 & TopoJSON references
+    let svg, width, height;
+    let worldLand = null;
+    let usStates = null;
+    let worldLakes = null;
+    let projection, pathGenerator;
+    let currentScale = 230;
+    let globeRotation = [86, -32, 0];
+    let mapTranslate = [0, 0];
+    let mapZoomScale = 1;
+
+    // Geographic Water Body Reference Labels (Oceans, Seas & Major Lakes)
+    const WATER_LABELS = [
+      { name: "PACIFIC OCEAN", lon: -135, lat: 15, type: "ocean" },
+      { name: "ATLANTIC OCEAN", lon: -38, lat: 24, type: "ocean" },
+      { name: "INDIAN OCEAN", lon: 78, lat: -18, type: "ocean" },
+      { name: "GULF OF MEXICO", lon: -90, lat: 25, type: "sea" },
+      { name: "MEDITERRANEAN SEA", lon: 18, lat: 35, type: "sea" },
+      { name: "HUDSON BAY", lon: -85, lat: 60, type: "sea" },
+      { name: "Lake Superior", lon: -87.5, lat: 47.7, type: "lake" },
+      { name: "Lake Michigan", lon: -87.0, lat: 43.8, type: "lake" },
+      { name: "Lake Huron", lon: -82.4, lat: 44.8, type: "lake" },
+      { name: "Lake Erie", lon: -81.2, lat: 42.2, type: "lake" },
+      { name: "Lake Ontario", lon: -77.8, lat: 43.6, type: "lake" },
+      { name: "Great Salt Lake", lon: -112.5, lat: 41.1, type: "lake" },
+      { name: "Caspian Sea", lon: 51.0, lat: 42.0, type: "lake" },
+      { name: "Lake Baikal", lon: 108.0, lat: 53.5, type: "lake" },
+      { name: "Lake Victoria", lon: 33.0, lat: -1.2, type: "lake" },
+      { name: "Lake Titicaca", lon: -69.4, lat: -15.8, type: "lake" }
+    ];
+
+    // =========================================================================
+    // COORDINATE FORMATTING & GEODESIC MATH
+    // =========================================================================
+    function decimalToDMS(deg, posLabel, negLabel) {
+      const dir = deg >= 0 ? posLabel : negLabel;
+      const abs = Math.abs(deg);
+      const d = Math.floor(abs);
+      const minFloat = (abs - d) * 60;
+      const m = Math.floor(minFloat);
+      const s = Math.round((minFloat - m) * 60);
+      return `${d}° ${String(m).padStart(2, '0')}' ${String(s).padStart(2, '0')}" ${dir}`;
+    }
+
+    function formatLat(lat) {
+      if (coordFormat === "DMS") return decimalToDMS(lat, "N", "S");
+      const dir = lat >= 0 ? "N" : "S";
+      return `${Math.abs(lat).toFixed(4)}° ${dir}`;
+    }
+
+    function formatLon(lon) {
+      if (coordFormat === "DMS") return decimalToDMS(lon, "E", "W");
+      const dir = lon >= 0 ? "E" : "W";
+      return `${Math.abs(lon).toFixed(4)}° ${dir}`;
+    }
+
+    function formatCoordPair(lat, lon) {
+      if (coordFormat === "DMS") {
+        return `${decimalToDMS(lat, "N", "S")}, ${decimalToDMS(lon, "E", "W")}`;
+      }
+      const latDir = lat >= 0 ? "N" : "S";
+      const lonDir = lon >= 0 ? "E" : "W";
+      return `${Math.abs(lat).toFixed(2)}° ${latDir}, ${Math.abs(lon).toFixed(2)}° ${lonDir}`;
+    }
+
+    function toggleCoordFormat() {
+      coordFormat = coordFormat === "DD" ? "DMS" : "DD";
+      document.getElementById("format-label").textContent = coordFormat === "DD" ? "DD (°)" : "DMS (° ' \")";
+      if (currentTarget) {
+        document.getElementById("target-lat").textContent = formatLat(currentTarget.lat);
+        document.getElementById("target-lon").textContent = formatLon(currentTarget.lon);
+      }
+      if (userGuess) {
+        document.getElementById("guess-coords").textContent = formatCoordPair(userGuess.lat, userGuess.lon);
+      }
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function calculateAccuracyScore(distanceKm, isLocalIndiana) {
+      const scaleFactor = isLocalIndiana ? 180 : 1900;
+      if (distanceKm <= (isLocalIndiana ? 8 : 40)) return 1000;
+      const raw = Math.round(1000 * Math.exp(-distanceKm / scaleFactor));
+      return Math.max(0, Math.min(1000, raw));
+    }
+
+    function getRatingLabel(distanceKm, isLocalIndiana, timedOutWithoutPin) {
+      if (timedOutWithoutPin) return "⏰ Time Expired — No Pin Placed!";
+      if (isLocalIndiana) {
+        if (distanceKm <= 12) return "🎯 Pinpoint Hoosier Precision!";
+        if (distanceKm <= 35) return "🧭 Right in the Neighborhood!";
+        if (distanceKm <= 100) return "📍 Within Indiana Borders";
+        if (distanceKm <= 350) return "🌎 Right Region (Midwest)";
+        return "🛰️ Recalibrate Your Coordinates";
+      }
+      if (distanceKm <= 120) return "🎯 Bullseye Navigation!";
+      if (distanceKm <= 500) return "🧭 Expert Navigator!";
+      if (distanceKm <= 1400) return "📍 Right Region!";
+      if (distanceKm <= 3000) return "🌎 Right Hemisphere, Keep Refining";
+      return "🛰️ Way Off Course — Check N/S & E/W";
+    }
+
+    // =========================================================================
+    // ESCALATING ROUND TIMER LOGIC
+    // =========================================================================
+    function toggleTimerEnabled() {
+      timerEnabled = !timerEnabled;
+      const label = document.getElementById("timer-toggle-label");
+      const btn = document.getElementById("btn-timer-toggle");
+      if (timerEnabled) {
+        label.textContent = "ON";
+        btn.className = "px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 border border-amber-500/40 transition";
+        document.getElementById("hud-timer-box").classList.remove("opacity-40");
+        document.getElementById("timer-bar-container").classList.remove("hidden");
+        if (!roundSubmitted && gameMode !== "sandbox") startRoundTimer();
+      } else {
+        label.textContent = "OFF";
+        btn.className = "px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-400 border border-slate-700 transition";
+        stopRoundTimer();
+        document.getElementById("hud-timer").textContent = "∞";
+        document.getElementById("hud-timer").className = "mono font-extrabold text-sm text-slate-400";
+        document.getElementById("hud-timer-box").classList.add("opacity-40");
+        document.getElementById("timer-bar-container").classList.add("hidden");
+      }
+    }
+
+    function startRoundTimer() {
+      stopRoundTimer();
+      if (!timerEnabled || gameMode === "sandbox" || roundSubmitted) return;
+
+      roundDuration = ROUND_DURATIONS[Math.min(roundIndex, ROUND_DURATIONS.length - 1)];
+      timeRemaining = roundDuration;
+      updateTimerDisplay();
+
+      timerInterval = setInterval(() => {
+        if (roundSubmitted || gameMode === "sandbox" || !timerEnabled) {
+          stopRoundTimer();
+          return;
+        }
+        timeRemaining = Math.max(0, timeRemaining - 0.1);
+        updateTimerDisplay();
+
+        if (timeRemaining <= 0) {
+          stopRoundTimer();
+          submitGuess(true);
+        }
+      }, 100);
+    }
+
+    function stopRoundTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    function updateTimerDisplay() {
+      const hudEl = document.getElementById("hud-timer");
+      const panelText = document.getElementById("panel-timer-text");
+      const bar = document.getElementById("timer-bar");
+
+      const pct = Math.max(0, Math.min(100, (timeRemaining / roundDuration) * 100));
+      hudEl.textContent = `${Math.ceil(timeRemaining)}s`;
+      panelText.textContent = `${timeRemaining.toFixed(1)}s`;
+      bar.style.width = `${pct}%`;
+
+      if (pct > 50) {
+        hudEl.className = "mono font-extrabold text-sm text-emerald-400";
+        panelText.className = "mono font-bold text-emerald-400";
+        bar.className = "h-full bg-emerald-400 transition-all duration-100";
+      } else if (pct > 25) {
+        hudEl.className = "mono font-extrabold text-sm text-amber-400";
+        panelText.className = "mono font-bold text-amber-400";
+        bar.className = "h-full bg-amber-400 transition-all duration-100";
+      } else {
+        hudEl.className = "mono font-extrabold text-sm text-rose-400 animate-pulse";
+        panelText.className = "mono font-bold text-rose-400";
+        bar.className = "h-full bg-rose-500 transition-all duration-100";
+      }
+    }
+
+    // =========================================================================
+    // INITIALIZE D3 MAP & HIGH-RES WORLD + US STATES + LAKES TOPOLOGY
+    // =========================================================================
+    async function init() {
+      svg = d3.select("#world-svg");
+      updateDimensions();
+
+      const defs = svg.append("defs");
+      const oceanGrad = defs.append("radialGradient")
+        .attr("id", "oceanGradient")
+        .attr("cx", "42%")
+        .attr("cy", "38%");
+      oceanGrad.append("stop").attr("offset", "0%").attr("stop-color", "#14355e");
+      oceanGrad.append("stop").attr("offset", "70%").attr("stop-color", "#0b1e38");
+      oceanGrad.append("stop").attr("offset", "100%").attr("stop-color", "#061122");
+
+      svg.append("g").attr("id", "layer-ocean");
+      svg.append("g").attr("id", "layer-graticule");
+      svg.append("g").attr("id", "layer-land");
+      svg.append("g").attr("id", "layer-states");
+      svg.append("g").attr("id", "layer-lakes");
+      svg.append("g").attr("id", "layer-water-labels");
+      svg.append("g").attr("id", "layer-special-lines");
+      svg.append("g").attr("id", "layer-labels");
+      svg.append("g").attr("id", "layer-pins");
+
+      try {
+        const [worldTopo, usTopo, lakesGeo] = await Promise.all([
+          d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json"),
+          d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json"),
+          d3.json("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_lakes.geojson")
+            .catch(() => d3.json("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_lakes.geojson"))
+        ]);
+        worldLand = topojson.feature(worldTopo, worldTopo.objects.countries);
+        usStates = topojson.mesh(usTopo, usTopo.objects.states, (a, b) => a !== b);
+        worldLakes = lakesGeo;
+      } catch (err) {
+        console.error("Map load error:", err);
+      }
+
+      setupInteractions();
+      setupProjection();
+      render();
+      startNewGame();
+
+      window.addEventListener("resize", () => {
+        updateDimensions();
+        setupProjection();
+        render();
+      });
+    }
+
+    function updateDimensions() {
+      const container = document.getElementById("map-container");
+      width = container.clientWidth || 800;
+      height = container.clientHeight || 550;
+      svg.attr("viewBox", `0 0 ${width} ${height}`);
+    }
+
+    function setupProjection() {
+      if (projectionType === "globe") {
+        const baseRadius = Math.min(width, height) * 0.42;
+        projection = d3.geoOrthographic()
+          .scale(baseRadius * (currentScale / 230))
+          .translate([width / 2, height / 2])
+          .rotate(globeRotation)
+          .clipAngle(90);
+      } else {
+        projection = d3.geoNaturalEarth1()
+          .scale((Math.min(width / 5.4, height / 2.8)) * mapZoomScale)
+          .translate([width / 2 + mapTranslate[0], height / 2 + mapTranslate[1]]);
+      }
+      pathGenerator = d3.geoPath().projection(projection);
+    }
+
+    function isLocalZoomActive() {
+      return (projectionType === "globe" && currentScale > 550) ||
+             (projectionType === "map" && mapZoomScale > 2.5);
+    }
+
+    // =========================================================================
+    // RENDER LOOP WITH ADAPTIVE 10° / 5° / 1° GRATICULE & MAJOR LAKES
+    // =========================================================================
+    function render() {
+      if (!projection) return;
+
+      const localZoom = isLocalZoomActive();
+      const densityBadge = document.getElementById("grid-density-badge");
+      if (densityBadge) {
+        densityBadge.textContent = localZoom
+          ? "Grid: 10° Major / 5° Minor / 1° Local"
+          : "Grid: 10° Major / 5° Minor";
+      }
+
+      // 1. Ocean Sphere (Globe mode)
+      const oceanLayer = svg.select("#layer-ocean");
+      oceanLayer.selectAll("*").remove();
+      if (projectionType === "globe") {
+        oceanLayer.append("path")
+          .datum({ type: "Sphere" })
+          .attr("class", "ocean")
+          .attr("d", pathGenerator);
+      }
+
+      // 2. Multi-Tiered Graticule Grid (5° minor, 10° major, optional 1° local)
+      const gratLayer = svg.select("#layer-graticule");
+      gratLayer.selectAll("*").remove();
+
+      if (localZoom) {
+        const localGrat = d3.geoGraticule().step([1, 1]);
+        gratLayer.append("path")
+          .datum(localGrat())
+          .attr("class", "graticule-local")
+          .attr("d", pathGenerator);
+      }
+
+      const minorGrat = d3.geoGraticule().step([5, 5]);
+      gratLayer.append("path")
+        .datum(minorGrat())
+        .attr("class", "graticule-minor")
+        .attr("d", pathGenerator);
+
+      const majorGrat = d3.geoGraticule().step([10, 10]);
+      gratLayer.append("path")
+        .datum(majorGrat())
+        .attr("class", "graticule-major")
+        .attr("d", pathGenerator);
+
+      // 3. Continents & US State Borders
+      const landLayer = svg.select("#layer-land");
+      landLayer.selectAll("*").remove();
+      if (worldLand) {
+        landLayer.selectAll("path")
+          .data(worldLand.features)
+          .enter()
+          .append("path")
+          .attr("class", "land")
+          .attr("d", pathGenerator);
+      }
+
+      const statesLayer = svg.select("#layer-states");
+      statesLayer.selectAll("*").remove();
+      if (usStates) {
+        statesLayer.append("path")
+          .datum(usStates)
+          .attr("class", "us-state")
+          .attr("d", pathGenerator);
+      }
+
+      // 3b. Major Lakes & Inland Seas Layer (rendered above state lines so lake water is clean)
+      const lakesLayer = svg.select("#layer-lakes");
+      lakesLayer.selectAll("*").remove();
+      if (worldLakes && worldLakes.features) {
+        lakesLayer.selectAll("path")
+          .data(worldLakes.features)
+          .enter()
+          .append("path")
+          .attr("class", "lake")
+          .attr("d", pathGenerator);
+      }
+
+      // 3c. Geographic Water Labels
+      renderWaterLabels();
+
+      // 4. Highlighted Equator (0° Lat) & Prime Meridian (0° Lon)
+      const specialLayer = svg.select("#layer-special-lines");
+      specialLayer.selectAll("*").remove();
+
+      const equatorCoords = d3.range(-180, 181, 2).map(lon => [lon, 0]);
+      specialLayer.append("path")
+        .datum({ type: "LineString", coordinates: equatorCoords })
+        .attr("class", "equator")
+        .attr("d", pathGenerator);
+
+      const primeCoords = d3.range(-90, 91, 2).map(lat => [0, lat]);
+      specialLayer.append("path")
+        .datum({ type: "LineString", coordinates: primeCoords })
+        .attr("class", "prime-meridian")
+        .attr("d", pathGenerator);
+
+      // 5. Crisp Degree Labels & Pins
+      renderGridLabels(localZoom);
+      renderPinsAndArc();
+    }
+
+    function renderWaterLabels() {
+      const waterLayer = svg.select("#layer-water-labels");
+      waterLayer.selectAll("*").remove();
+
+      const zoomFactor = projectionType === "globe" ? currentScale / 230 : mapZoomScale;
+
+      WATER_LABELS.forEach(item => {
+        if (item.type === "lake" && zoomFactor < 1.8) return;
+        if (item.type === "sea" && zoomFactor < 1.1) return;
+        if (!isPointVisible(item.lon, item.lat)) return;
+
+        const pt = projection([item.lon, item.lat]);
+        if (!pt || pt[0] < 20 || pt[0] > width - 20 || pt[1] < 20 || pt[1] > height - 20) return;
+
+        const fontSize = item.type === "ocean"
+          ? "10px"
+          : item.type === "sea"
+            ? "9px"
+            : zoomFactor > 4.5 ? "10px" : "8.5px";
+
+        waterLayer.append("text")
+          .attr("x", pt[0])
+          .attr("y", pt[1])
+          .attr("class", "water-label")
+          .style("font-size", fontSize)
+          .text(item.name);
+      });
+    }
+
+    function isPointVisible(lon, lat) {
+      if (projectionType === "map") return true;
+      const center = [-globeRotation[0], -globeRotation[1]];
+      return d3.geoDistance([lon, lat], center) <= Math.PI / 2 - 0.04;
+    }
+
+    function renderGridLabels(localZoom) {
+      const labelLayer = svg.select("#layer-labels");
+      labelLayer.selectAll("*").remove();
+
+      const centerCoords = projection.invert([width / 2, height / 2]) || [0, 0];
+      const refLon = isNaN(centerCoords[0]) ? 0 : centerCoords[0];
+      const refLat = isNaN(centerCoords[1]) ? 0 : centerCoords[1];
+
+      // Global 10° Latitude Labels
+      const displayLon10 = Math.round(refLon / 10) * 10;
+      for (let lat = -80; lat <= 80; lat += 10) {
+        if (isPointVisible(displayLon10, lat)) {
+          const pt = projection([displayLon10, lat]);
+          if (pt && pt[0] > 10 && pt[0] < width - 30 && pt[1] > 15 && pt[1] < height - 15) {
+            const text = lat === 0 ? "0° EQ" : `${Math.abs(lat)}°${lat > 0 ? "N" : "S"}`;
+            labelLayer.append("text")
+              .attr("x", pt[0] + 4)
+              .attr("y", pt[1] - 3)
+              .attr("class", lat === 0 ? "grid-label-special" : "grid-label")
+              .attr("fill", lat === 0 ? "#fb7185" : "#cbd5e1")
+              .text(text);
+          }
+        }
+      }
+
+      // Global 10° Longitude Labels
+      const displayLat10 = Math.max(-70, Math.min(70, Math.round(refLat / 10) * 10));
+      for (let lon = -170; lon <= 180; lon += 10) {
+        if (isPointVisible(lon, displayLat10)) {
+          const pt = projection([lon, displayLat10]);
+          if (pt && pt[0] > 10 && pt[0] < width - 30 && pt[1] > 15 && pt[1] < height - 15) {
+            const text = lon === 0 ? "0° PM" : `${Math.abs(lon)}°${lon > 0 ? "E" : "W"}`;
+            labelLayer.append("text")
+              .attr("x", pt[0] + 3)
+              .attr("y", pt[1] + 11)
+              .attr("class", lon === 0 ? "grid-label-special" : "grid-label")
+              .attr("fill", lon === 0 ? "#38bdf8" : "#cbd5e1")
+              .text(text);
+          }
+        }
+      }
+
+      // Local 1° Precision Labels when Zoomed In
+      if (localZoom) {
+        const minLat = Math.max(-85, Math.floor(refLat - 8));
+        const maxLat = Math.min(85, Math.ceil(refLat + 8));
+        const minLon = Math.max(-180, Math.floor(refLon - 12));
+        const maxLon = Math.min(180, Math.ceil(refLon + 12));
+
+        const anchorLon = Math.round(refLon);
+        const anchorLat = Math.round(refLat);
+
+        for (let lat = minLat; lat <= maxLat; lat += 1) {
+          if (lat % 10 === 0) continue;
+          if (isPointVisible(anchorLon, lat)) {
+            const pt = projection([anchorLon, lat]);
+            if (pt && pt[0] > 15 && pt[0] < width - 30 && pt[1] > 15 && pt[1] < height - 15) {
+              labelLayer.append("text")
+                .attr("x", pt[0] + 4)
+                .attr("y", pt[1] - 2)
+                .attr("class", "grid-label-local")
+                .text(`${Math.abs(lat)}°${lat >= 0 ? "N" : "S"}`);
+            }
+          }
+        }
+
+        for (let lon = minLon; lon <= maxLon; lon += 1) {
+          if (lon % 10 === 0) continue;
+          if (isPointVisible(lon, anchorLat)) {
+            const pt = projection([lon, anchorLat]);
+            if (pt && pt[0] > 15 && pt[0] < width - 30 && pt[1] > 15 && pt[1] < height - 15) {
+              labelLayer.append("text")
+                .attr("x", pt[0] + 3)
+                .attr("y", pt[1] + 10)
+                .attr("class", "grid-label-local")
+                .text(`${Math.abs(lon)}°${lon >= 0 ? "E" : "W"}`);
+            }
+          }
+        }
+      }
+    }
+
+    function renderPinsAndArc() {
+      const pinLayer = svg.select("#layer-pins");
+      pinLayer.selectAll("*").remove();
+
+      if (roundSubmitted && userGuess && currentTarget) {
+        const arc = {
+          type: "LineString",
+          coordinates: [
+            [userGuess.lon, userGuess.lat],
+            [currentTarget.lon, currentTarget.lat]
+          ]
+        };
+        pinLayer.append("path")
+          .datum(arc)
+          .attr("class", "geodesic-line")
+          .attr("d", pathGenerator);
+      }
+
+      if (userGuess && isPointVisible(userGuess.lon, userGuess.lat)) {
+        const pt = projection([userGuess.lon, userGuess.lat]);
+        if (pt) {
+          const g = pinLayer.append("g").attr("transform", `translate(${pt[0]}, ${pt[1]})`);
+          g.append("circle").attr("r", 9).attr("fill", "#10b981").attr("opacity", 0.35).attr("class", "pulse-circle");
+          g.append("circle").attr("r", 5.5).attr("fill", "#10b981").attr("stroke", "#ffffff").attr("stroke-width", 1.8);
+          g.append("text").attr("y", -10).attr("text-anchor", "middle").attr("fill", "#6ee7b7").attr("font-size", "10px").attr("font-weight", "bold").text("Your Pin");
+        }
+      }
+
+      if (roundSubmitted && currentTarget && isPointVisible(currentTarget.lon, currentTarget.lat)) {
+        const pt = projection([currentTarget.lon, currentTarget.lat]);
+        if (pt) {
+          const g = pinLayer.append("g").attr("transform", `translate(${pt[0]}, ${pt[1]})`);
+          g.append("circle").attr("r", 11).attr("fill", "#f59e0b").attr("opacity", 0.4).attr("class", "pulse-circle");
+          g.append("circle").attr("r", 6.5).attr("fill", "#f59e0b").attr("stroke", "#ffffff").attr("stroke-width", 2);
+          g.append("text").attr("y", 17).attr("text-anchor", "middle").attr("fill", "#fcd34d").attr("font-size", "10.5px").attr("font-weight", "bold").text(currentTarget.name);
+        }
+      }
+    }
+
+    // =========================================================================
+    // MOUSE / TOUCH DRAG, ZOOM & PIN PLACEMENT
+    // =========================================================================
+    function setupInteractions() {
+      let dragStart = null;
+      let startRot = null;
+      let startTrans = null;
+      let movedDuringDrag = false;
+
+      const drag = d3.drag()
+        .on("start", (event) => {
+          dragStart = [event.x, event.y];
+          startRot = [...globeRotation];
+          startTrans = [...mapTranslate];
+          movedDuringDrag = false;
+        })
+        .on("drag", (event) => {
+          const dx = event.x - dragStart[0];
+          const dy = event.y - dragStart[1];
+          if (Math.hypot(dx, dy) > 4) movedDuringDrag = true;
+
+          if (projectionType === "globe") {
+            const sensitivity = 0.38 * (230 / currentScale);
+            globeRotation = [
+              startRot[0] + dx * sensitivity,
+              Math.max(-85, Math.min(85, startRot[1] - dy * sensitivity)),
+              0
+            ];
+          } else {
+            mapTranslate = [startTrans[0] + dx, startTrans[1] + dy];
+          }
+          setupProjection();
+          render();
+        })
+        .on("end", (event) => {
+          if (!movedDuringDrag) {
+            handleMapClick(event.sourceEvent);
+          }
+        });
+
+      svg.call(drag);
+
+      svg.on("mousemove", (event) => {
+        const [mx, my] = d3.pointer(event);
+        const coords = projection.invert([mx, my]);
+        const cursorEl = document.getElementById("cursor-coords");
+
+        if (gameMode === "navigator") {
+          cursorEl.textContent = "Hidden (Navigator Mode)";
+          cursorEl.className = "mono text-xs font-semibold text-amber-400";
+          return;
+        }
+
+        cursorEl.className = "mono text-xs sm:text-sm font-bold text-sky-300";
+        if (coords && !isNaN(coords[0]) && !isNaN(coords[1])) {
+          const [lon, lat] = coords;
+          if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && isPointVisible(lon, lat)) {
+            cursorEl.textContent = formatCoordPair(lat, lon);
+            return;
+          }
+        }
+        cursorEl.textContent = "Off-globe space";
+      });
+
+      svg.on("wheel", (event) => {
+        event.preventDefault();
+        const factor = event.deltaY < 0 ? 1.2 : 0.84;
+        zoomBy(factor);
+      }, { passive: false });
+    }
+
+    function handleMapClick(sourceEvent) {
+      if (roundSubmitted && gameMode !== "sandbox") return;
+
+      const rect = document.getElementById("world-svg").getBoundingClientRect();
+      const clientX = sourceEvent.touches ? sourceEvent.changedTouches[0].clientX : sourceEvent.clientX;
+      const clientY = sourceEvent.touches ? sourceEvent.changedTouches[0].clientY : sourceEvent.clientY;
+      const x = ((clientX - rect.left) / rect.width) * width;
+      const y = ((clientY - rect.top) / rect.height) * height;
+
+      const coords = projection.invert([x, y]);
+      if (!coords || isNaN(coords[0]) || isNaN(coords[1])) return;
+
+      const [lon, lat] = coords;
+      if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || !isPointVisible(lon, lat)) return;
+
+      userGuess = { lat, lon };
+      renderPinsAndArc();
+
+      if (gameMode === "sandbox") {
+        document.getElementById("sandbox-clicked").textContent = formatCoordPair(lat, lon);
+        const ns = lat >= 0 ? "Northern" : "Southern";
+        const ew = lon >= 0 ? "Eastern" : "Western";
+        document.getElementById("sandbox-quadrant").textContent = `Hemispheres: ${ns} & ${ew}`;
+      } else {
+        document.getElementById("guess-coords").textContent = formatCoordPair(lat, lon);
+        const btn = document.getElementById("btn-submit");
+        btn.disabled = false;
+        btn.textContent = "Lock In Coordinates";
+        btn.className = "w-full py-3 px-4 rounded-xl font-bold text-sm transition shadow-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer shadow-emerald-500/20";
+      }
+    }
+
+    // =========================================================================
+    // GAMEPLAY, MISSION PACKS & SATELLITE / STREET VIEW REVEAL
+    // =========================================================================
+    function changeMissionPack(pack) {
+      currentPack = pack;
+      startNewGame();
+    }
+
+    function getFilteredLandmarks() {
+      if (currentPack === "aerospace") {
+        return LANDMARKS.filter(l => l.pack === "aerospace");
+      }
+      if (currentPack === "indiana") {
+        return LANDMARKS.filter(l => l.pack === "indiana" || l.alsoIndiana);
+      }
+      if (currentPack === "world") {
+        return LANDMARKS.filter(l => l.pack === "world");
+      }
+      return [...LANDMARKS];
+    }
+
+    function startNewGame() {
+      const pool = getFilteredLandmarks();
+      const shuffled = [...pool].sort(() => Math.random() - 0.5);
+      roundQueue = shuffled.slice(0, Math.min(ROUNDS_PER_GAME, shuffled.length));
+      roundIndex = 0;
+      score = 0;
+      roundHistory = [];
+
+      document.getElementById("summary-panel").classList.add("hidden");
+      if (gameMode !== "sandbox") {
+        document.getElementById("game-panel").classList.remove("hidden");
+      }
+      loadRound();
+    }
+
+    function loadRound() {
+      currentTarget = roundQueue[roundIndex];
+      userGuess = null;
+      roundSubmitted = false;
+
+      document.getElementById("hud-round").textContent = `${roundIndex + 1} / ${roundQueue.length}`;
+      document.getElementById("hud-score").textContent = score.toLocaleString();
+
+      document.getElementById("target-lat").textContent = formatLat(currentTarget.lat);
+      document.getElementById("target-lat-dir").textContent = currentTarget.lat >= 0 ? "North of Equator" : "South of Equator";
+      document.getElementById("target-lon").textContent = formatLon(currentTarget.lon);
+      document.getElementById("target-lon-dir").textContent = currentTarget.lon >= 0 ? "East of Prime Meridian" : "West of Prime Meridian";
+      document.getElementById("difficulty-badge").textContent = currentTarget.difficulty;
+
+      const clueEl = document.getElementById("clue-text");
+      clueEl.textContent = currentTarget.clue;
+      clueEl.classList.add("hidden");
+      document.getElementById("btn-clue").classList.remove("hidden");
+
+      document.getElementById("pin-action-box").classList.remove("hidden");
+      document.getElementById("guess-coords").textContent = "Click map to place pin";
+      const submitBtn = document.getElementById("btn-submit");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Select a Location on the Map";
+      submitBtn.className = "w-full py-3 px-4 rounded-xl font-bold text-sm transition shadow-lg bg-slate-800 text-slate-500 cursor-not-allowed";
+
+      document.getElementById("result-card").classList.add("hidden");
+      document.getElementById("satellite-iframe").src = "about:blank";
+      renderPinsAndArc();
+      startRoundTimer();
+    }
+
+    function revealClue() {
+      document.getElementById("clue-text").classList.remove("hidden");
+      document.getElementById("btn-clue").classList.add("hidden");
+    }
+
+    function submitGuess(timedOut = false) {
+      if (roundSubmitted) return;
+      if (!userGuess && !timedOut) return;
+
+      roundSubmitted = true;
+      stopRoundTimer();
+
+      const isLocalIndiana = currentTarget.pack === "indiana" || Boolean(currentTarget.alsoIndiana);
+      let distKm = 0;
+      let distMi = 0;
+      let accuracyPts = 0;
+      let speedBonus = 0;
+      let hemiStatus = "No pin placed before time expired";
+
+      if (userGuess) {
+        distKm = haversineKm(userGuess.lat, userGuess.lon, currentTarget.lat, currentTarget.lon);
+        distMi = distKm * 0.621371;
+        accuracyPts = calculateAccuracyScore(distKm, isLocalIndiana);
+
+        if (timerEnabled && accuracyPts > 200) {
+          speedBonus = Math.round(200 * (timeRemaining / roundDuration) * (accuracyPts / 1000));
+        }
+
+        const latMatch = (userGuess.lat >= 0) === (currentTarget.lat >= 0);
+        const lonMatch = (userGuess.lon >= 0) === (currentTarget.lon >= 0);
+        if (latMatch && lonMatch) hemiStatus = "N/S & E/W Both Correct!";
+        else if (latMatch) hemiStatus = "N/S Correct, E/W Flipped";
+        else if (lonMatch) hemiStatus = "E/W Correct, N/S Flipped";
+        else hemiStatus = "Check Both Hemispheres";
+      }
+
+      const totalRoundPts = accuracyPts + speedBonus;
+      score += totalRoundPts;
+
+      roundHistory.push({
+        name: currentTarget.name,
+        distKm: userGuess ? Math.round(distKm) : null,
+        pts: totalRoundPts
+      });
+
+      document.getElementById("hud-score").textContent = score.toLocaleString();
+      document.getElementById("pin-action-box").classList.add("hidden");
+
+      document.getElementById("result-rating").textContent = getRatingLabel(distKm, isLocalIndiana, timedOut && !userGuess);
+      document.getElementById("result-name").textContent = currentTarget.name;
+      document.getElementById("result-country").textContent = currentTarget.country;
+      document.getElementById("result-points").textContent = `+${totalRoundPts.toLocaleString()}`;
+      document.getElementById("result-speed-bonus").textContent = timerEnabled ? `+${speedBonus} speed` : "Untimed";
+      document.getElementById("result-distance").textContent = userGuess
+        ? `${Math.round(distKm).toLocaleString()} km (${Math.round(distMi).toLocaleString()} mi)`
+        : "— (Timed Out)";
+      document.getElementById("result-hemisphere").textContent = hemiStatus;
+      document.getElementById("result-fact").textContent = currentTarget.fact;
+
+      // Load Satellite/Hybrid Map Embed & Street View 360 Link
+      const satZoom = isLocalIndiana ? 16 : 15;
+      const satUrl = `https://maps.google.com/maps?q=${currentTarget.lat},${currentTarget.lon}&t=k&z=${satZoom}&output=embed`;
+      const streetViewUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${currentTarget.lat},${currentTarget.lon}`;
+      document.getElementById("satellite-iframe").src = satUrl;
+      document.getElementById("streetview-link").href = streetViewUrl;
+
+      document.getElementById("btn-next").textContent = roundIndex + 1 >= roundQueue.length ? "View Final Score →" : "Next Landmark →";
+      document.getElementById("result-card").classList.remove("hidden");
+
+      if (projectionType === "globe") {
+        const focusLon = userGuess ? (userGuess.lon + currentTarget.lon) / 2 : currentTarget.lon;
+        const focusLat = userGuess ? (userGuess.lat + currentTarget.lat) / 2 : currentTarget.lat;
+        animateGlobeTo([-focusLon, -focusLat, 0]);
+      } else {
+        renderPinsAndArc();
+      }
+    }
+
+    function nextRound() {
+      roundIndex++;
+      if (roundIndex >= roundQueue.length) {
+        showSummary();
+      } else {
+        loadRound();
+      }
+    }
+
+    function showSummary() {
+      stopRoundTimer();
+      document.getElementById("game-panel").classList.add("hidden");
+      document.getElementById("summary-panel").classList.remove("hidden");
+
+      const maxPossible = roundQueue.length * (timerEnabled ? 1200 : 1000);
+      document.getElementById("final-score").textContent = `${score.toLocaleString()} / ${maxPossible.toLocaleString()}`;
+      const pct = score / maxPossible;
+      let rank = "Cadet Navigator";
+      if (pct >= 0.8) rank = "Flight Director & Master Cartographer";
+      else if (pct >= 0.6) rank = "Senior Aerospace Navigator";
+      else if (pct >= 0.4) rank = "Field Geographer";
+      document.getElementById("final-rank").textContent = rank;
+
+      const list = document.getElementById("summary-list");
+      list.innerHTML = roundHistory.map((item, idx) => `
+        <div class="flex items-center justify-between text-xs bg-slate-900 px-3 py-2 rounded-lg border border-slate-800">
+          <span class="text-slate-200 font-medium truncate pr-2">${idx + 1}. ${item.name}</span>
+          <span class="mono text-amber-400 font-bold shrink-0">${item.distKm !== null ? item.distKm.toLocaleString() + " km" : "Timeout"} • +${item.pts}</span>
+        </div>
+      `).join("");
+    }
+
+    // =========================================================================
+    // CONTROLS: PROJECTION, MODES, ZOOM, FOCUS INDIANA & SANDBOX
+    // =========================================================================
+    function setProjection(type) {
+      projectionType = type;
+      document.getElementById("btn-globe").className =
+        type === "globe"
+          ? "px-2.5 py-1 rounded-md bg-sky-500 text-slate-950 font-semibold transition"
+          : "px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition";
+      document.getElementById("btn-map").className =
+        type === "map"
+          ? "px-2.5 py-1 rounded-md bg-sky-500 text-slate-950 font-semibold transition"
+          : "px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition";
+      setupProjection();
+      render();
+    }
+
+    function setMode(mode) {
+      gameMode = mode;
+      ["explorer", "navigator", "sandbox"].forEach(m => {
+        const el = document.getElementById(`btn-${m}`);
+        el.className = m === mode
+          ? "px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold transition"
+          : "px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition";
+      });
+
+      if (mode === "sandbox") {
+        stopRoundTimer();
+        document.getElementById("game-panel").classList.add("hidden");
+        document.getElementById("summary-panel").classList.add("hidden");
+        document.getElementById("sandbox-panel").classList.remove("hidden");
+        document.getElementById("scoreboard").classList.add("opacity-40");
+      } else {
+        document.getElementById("sandbox-panel").classList.add("hidden");
+        document.getElementById("scoreboard").classList.remove("opacity-40");
+        if (roundIndex >= roundQueue.length) {
+          document.getElementById("summary-panel").classList.remove("hidden");
+        } else {
+          document.getElementById("game-panel").classList.remove("hidden");
+          if (!roundSubmitted && timerEnabled) startRoundTimer();
+        }
+      }
+    }
+
+    function zoomBy(factor) {
+      if (projectionType === "globe") {
+        currentScale = Math.max(150, Math.min(2800, currentScale * factor));
+      } else {
+        mapZoomScale = Math.max(0.8, Math.min(20, mapZoomScale * factor));
+      }
+      setupProjection();
+      render();
+    }
+
+    function focusIndiana() {
+      if (projectionType === "globe") {
+        currentScale = 1250;
+        animateGlobeTo([86.15, -39.95, 0]);
+      } else {
+        mapZoomScale = 6.5;
+        const tempProj = d3.geoNaturalEarth1()
+          .scale((Math.min(width / 5.4, height / 2.8)) * mapZoomScale)
+          .translate([width / 2, height / 2]);
+        const pt = tempProj([-86.15, 39.95]);
+        mapTranslate = [width / 2 - pt[0], height / 2 - pt[1]];
+        setupProjection();
+        render();
+      }
+    }
+
+    function resetView() {
+      currentScale = 230;
+      globeRotation = [86, -32, 0];
+      mapTranslate = [0, 0];
+      mapZoomScale = 1;
+      setupProjection();
+      render();
+    }
+
+    function jumpToCoordinates() {
+      const lat = parseFloat(document.getElementById("input-lat").value);
+      const lon = parseFloat(document.getElementById("input-lon").value);
+      const quadrantEl = document.getElementById("sandbox-quadrant");
+      if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        quadrantEl.textContent = "Invalid range: Lat must be -90 to 90, Lon -180 to 180.";
+        quadrantEl.className = "text-xs text-rose-400 mt-1 font-semibold";
+        return;
+      }
+
+      quadrantEl.className = "text-xs text-slate-400 mt-1";
+      userGuess = { lat, lon };
+      document.getElementById("sandbox-clicked").textContent = formatCoordPair(lat, lon);
+      const ns = lat >= 0 ? "Northern" : "Southern";
+      const ew = lon >= 0 ? "Eastern" : "Western";
+      quadrantEl.textContent = `Hemispheres: ${ns} & ${ew}`;
+
+      if (projectionType === "globe") {
+        animateGlobeTo([-lon, -lat, 0]);
+      } else {
+        setupProjection();
+        render();
+      }
+    }
+
+    function animateGlobeTo(targetRot) {
+      const interp = d3.interpolate(globeRotation, targetRot);
+      d3.transition()
+        .duration(650)
+        .tween("rotate", () => t => {
+          globeRotation = interp(t);
+          setupProjection();
+          render();
+        });
+    }
+
+    function toggleHelpModal() {
+      document.getElementById("help-modal").classList.toggle("hidden");
+    }
+
+    init();
+  </script>
+</body>
+</html>
